@@ -137,3 +137,10 @@ conta de serviço (`sofia-agenda@sofia-agenda-499002.iam.gserviceaccount.com`).
   consultiva e humana, sem diminutivo e sem jargão de telemarketing.
 - Cadastre poucos leads de cada vez no começo para acompanhar as primeiras conversas e
   validar o tom antes de escalar o volume.
+
+## 4c. BI e Arquivo de leads
+
+- **BI:** no canto superior direito do HUB fica um painel pequeno com leads do mês, interações e conversões. Clique para abrir o BI completo, com mês a mês e as personas. As personas não são fixas: a Sofia agrupa os leads pela profissão e pelo que eles contam na conversa, e destaca a que mais responde.
+- **30 dias:** quando um lead completa 30 dias no HUB, a Sofia te manda um WhatsApp. No HUB, em BI > Arquivo, marque quem continua até 60 dias. Quem não for marcado em 7 dias vai para o Arquivo. Clientes não entram nessa regra.
+- **Arquivo:** o lead sai do HUB e a Sofia para de falar com ele. Nada é apagado. Dá para baixar a planilha (Excel) e voltar o lead ao HUB. Se um lead do Arquivo mandar mensagem, ele volta ao HUB e você recebe um aviso.
+- **Limpar o HUB:** em BI > Arquivo, baixe a planilha com todos os leads; só então o botão "Limpar o HUB" libera. Ele manda todos para o Arquivo.

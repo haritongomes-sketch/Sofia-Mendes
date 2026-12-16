@@ -10,6 +10,8 @@ on:
     - cron: '50 10 * * 1-5'
     # Liberação drip da fila: 11h00 UTC = 8h00 Brasília (seg–sex)
     - cron: '0 11 * * 1-5'
+    # Arquivo de leads (30/60 dias): 12h15 UTC = 9h15 Brasília, todo dia
+    - cron: '15 12 * * *'
   workflow_dispatch:
     inputs:
       job:
@@ -17,7 +19,7 @@ on:
         required: true
         default: 'followup'
         type: choice
-        options: [followup, reengagement, relatorio, liberar, todos]
+        options: [followup, reengagement, relatorio, liberar, arquivo, todos]
 
 env:
   API_URL: ${{ secrets.VERCEL_API_URL }}
@@ -119,3 +121,23 @@ jobs:
           BODY=$(echo "$RESPONSE" | head -1)
           echo "Status: $HTTP_CODE | Body: $BODY"
           [ "$HTTP_CODE" = "200" ] && echo "✅ Liberação OK" || (echo "❌ Falha HTTP $HTTP_CODE" && exit 1)
+
+  # ── Arquivo de leads (30 dias no HUB, escolha até 60) ─────────────
+  arquivo:
+    name: Arquivo de Leads
+    runs-on: ubuntu-latest
+    if: >
+      (github.event_name == 'workflow_dispatch' && (inputs.job == 'arquivo' || inputs.job == 'todos')) ||
+      (github.event_name == 'schedule' && startsWith(github.event.schedule, '15 12'))
+    steps:
+      - name: Executar rotina do Arquivo
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$CRON_SECRET" ]; then echo "❌ Secrets não configurados"; exit 1; fi
+          RESPONSE=$(curl -s -w "\n%{http_code}" \
+            -X POST "$API_URL/api/cron/arquivo" \
+            -H "x-cron-secret: $CRON_SECRET" \
+            -H "Content-Type: application/json" \
+            --max-time 90)
+          HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+          echo "Status: $HTTP_CODE | Body: $(echo "$RESPONSE" | head -1)"
+          [ "$HTTP_CODE" = "200" ] && echo "✅ Arquivo OK" || (echo "❌ Falha HTTP $HTTP_CODE" && exit 1)

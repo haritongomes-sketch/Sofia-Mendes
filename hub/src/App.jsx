@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import CRM from "./CRM";
+import PainelSofia from "./PainelSofia";
 import { getToken, setToken, login } from "./api";
 
 function Login({ onEntrar }) {
@@ -49,6 +50,7 @@ export default function App() {
   return (
     <>
       <CRM />
+      <PainelSofia />
       <button
         onClick={() => { setToken(""); setLogado(false); }}
         style={{ position: "fixed", bottom: 12, left: 12, zIndex: 9999, padding: "6px 10px", borderRadius: 6, border: "1px solid #2c3654", background: "#121829", color: "#8a93ad", fontSize: 12, cursor: "pointer" }}>

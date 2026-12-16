@@ -202,7 +202,11 @@ app.get('/api/cron/liberar-leads-vercel', async (req, res) => {
 app.get('/api/leads', async (req, res) => {
   try {
     const db = getPrisma();
+    const { ONDE_ATIVO, ONDE_ARQUIVADO } = require('./plugins/arquivo');
+    // Padrão: só o que está no HUB. ?arquivo=1 → só o Arquivo; ?todos=1 → tudo.
+    const where = req.query.todos === '1' ? {} : (req.query.arquivo === '1' ? ONDE_ARQUIVADO : ONDE_ATIVO);
     const leads = await db.lead.findMany({
+      where,
       include: {
         mensagens: { orderBy: { timestamp: 'asc' } },
         reunioes:  { orderBy: { data: 'desc' } }
@@ -394,6 +398,19 @@ app.post('/api/webhook/whatsapp', async (req, res) => {
       if (recente) {
         console.log(`[Webhook] Duplicata ignorada (conteúdo/30s) → ${lead.nome}`);
         return res.json({ ok: true, skip: 'duplicate_soft' });
+      }
+    }
+
+    // Lead do Arquivo voltou a falar: volta para o HUB (se não tinha pedido para sair) e avisa o Hariton
+    {
+      const arq = require('./plugins/arquivo');
+      if (arq.ehArquivado(lead)) {
+        const optoutAntes = arq.tagsDe(lead).includes('arq_optout_antes');
+        await arq.restaurarLead(db, lead);
+        lead = await db.lead.findUnique({ where: { id: lead.id }, include: { mensagens: { orderBy: { timestamp: 'asc' } }, reunioes: true } });
+        if (!optoutAntes && process.env.HARITON_WHATSAPP) {
+          sendWhatsApp(process.env.HARITON_WHATSAPP, `📂 *${lead.nome}* estava no Arquivo e mandou mensagem. Voltou para o HUB.`).catch(() => {});
+        }
       }
     }
 
@@ -686,6 +703,94 @@ app.get('/api/agenda/diagnostico', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// ─── Arquivo de leads (ver server/plugins/arquivo.js) ─────────────────────────
+
+app.get('/api/arquivo/revisao', async (req, res) => {
+  try {
+    const arq = require('./plugins/arquivo');
+    const pend = await arq.pendentesDecisao(getPrisma());
+    res.json({ prazo: arq.PRAZO_1, prazoMax: arq.PRAZO_2, leads: pend.map(l => ({
+      id: l.id, nome: l.nome, profissao: l.profissao, estagio: l.estagio, dias: arq.diasNoHub(l),
+      respostas: l.mensagens.filter(m => m.role === 'user').length,
+      ultimaInteracao: l.ultimaInteracao
+    })) });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/arquivo/decidir', async (req, res) => {
+  try {
+    const manter = Array.isArray(req.body?.manter) ? req.body.manter.map(String) : [];
+    res.json({ ok: true, ...(await require('./plugins/arquivo').decidir(getPrisma(), manter)) });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/arquivo/limpar-hub', async (req, res) => {
+  if (req.body?.confirmar !== 'LIMPAR') return res.status(400).json({ error: 'confirmacao_necessaria' });
+  try {
+    const arq = require('./plugins/arquivo');
+    const db = getPrisma();
+    const ativos = await db.lead.findMany({ where: arq.ONDE_ATIVO });
+    let arquivados = 0;
+    for (const l of ativos) if (await arq.arquivarLead(db, l, 'limpeza_hub')) arquivados++;
+    res.json({ ok: true, arquivados });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/arquivo/:id/arquivar', async (req, res) => {
+  try {
+    const db = getPrisma();
+    const lead = await db.lead.findUnique({ where: { id: req.params.id } });
+    if (!lead) return res.status(404).json({ error: 'lead não encontrado' });
+    await require('./plugins/arquivo').arquivarLead(db, lead, 'manual');
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/arquivo/:id/restaurar', async (req, res) => {
+  try {
+    const db = getPrisma();
+    const lead = await db.lead.findUnique({ where: { id: req.params.id } });
+    if (!lead) return res.status(404).json({ error: 'lead não encontrado' });
+    await require('./plugins/arquivo').restaurarLead(db, lead);
+    res.json({ ok: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// Planilha (CSV para Excel). ?de=hub | arquivo | todos (padrão: todos)
+app.get('/api/arquivo/exportar', async (req, res) => {
+  try {
+    const arq = require('./plugins/arquivo');
+    const de = req.query.de || 'todos';
+    const where = de === 'hub' ? arq.ONDE_ATIVO : de === 'arquivo' ? arq.ONDE_ARQUIVADO : {};
+    const leads = await getPrisma().lead.findMany({ where, include: { mensagens: true, reunioes: true }, orderBy: { createdAt: 'asc' } });
+    const nome = `sofia-leads-${de}-${new Date().toISOString().slice(0, 10)}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${nome}"`);
+    res.setHeader('X-Total-Leads', String(leads.length));
+    res.send(arq.leadsParaCSV(leads));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/cron/arquivo', async (req, res) => {
+  if (!verificarCron(req, res)) return;
+  try {
+    const avisar = process.env.HARITON_WHATSAPP ? (txt) => sendWhatsApp(process.env.HARITON_WHATSAPP, txt) : null;
+    res.json({ ok: true, ...(await require('./plugins/arquivo').rotinaArquivo(getPrisma(), { avisar })) });
+  } catch (err) {
+    console.error('[Cron Arquivo]', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── BI da Sofia ──────────────────────────────────────────────────────────────
+
+app.get('/api/bi', async (req, res) => {
+  try {
+    const meses = Math.min(Math.max(parseInt(req.query.meses, 10) || 6, 1), 24);
+    res.json(await require('./plugins/bi').calcularBI(getPrisma(), { meses }));
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 // ─── Analytics ────────────────────────────────────────────────────────────────
