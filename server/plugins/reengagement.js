@@ -8,6 +8,7 @@
 
 const { sendWhatsApp } = require('../zapi');
 const { gerarMensagemReengajamento4Meses } = require('../sofia');
+const { ehCliente } = require('../persona');
 
 const NURTURE_MS = 28 * 24 * 60 * 60 * 1000; // ~28 dias (nunca > 1 mês)
 
@@ -17,7 +18,7 @@ async function executarReengajamento4Meses(prisma) {
 
   // Qualquer lead sem contato há ~28 dias, fora de estágios encerrados/agendados.
   const leads = await prisma.lead.findMany({
-    include: { mensagens: { orderBy: { timestamp: 'desc' }, take: 5 } },
+    include: { mensagens: { orderBy: { timestamp: 'desc' }, take: 8 } },
     where: {
       cessarContato: false,
       estagio: { notIn: ['reuniao', 'confirmado', 'cessado', 'fila'] },
@@ -27,6 +28,8 @@ async function executarReengajamento4Meses(prisma) {
 
   let enviados = 0;
   for (const lead of leads) {
+    // Cliente não recebe toque de prospecção (relacionamento é pelo check-in)
+    if (ehCliente(lead)) continue;
     try {
       const mensagem = await gerarMensagemReengajamento4Meses(lead);
 
@@ -66,7 +69,7 @@ async function executarReengajamento5Dias(prisma) {
   const ha10dias = new Date(Date.now() - 10 * 86400000);
 
   const leads = await prisma.lead.findMany({
-    include: { mensagens: { orderBy: { timestamp: 'desc' }, take: 1 } },
+    include: { mensagens: { orderBy: { timestamp: 'desc' }, take: 8 } },
     where: {
       estagio:       { in: ['prospeccao', 'qualificacao'] },
       semInteresse:  false,
@@ -80,6 +83,7 @@ async function executarReengajamento5Dias(prisma) {
 
   let enviados = 0;
   for (const lead of leads) {
+    if (ehCliente(lead)) continue;
     const ultimaMsg = lead.mensagens[0];
     if (!ultimaMsg) continue;
     const ts = new Date(ultimaMsg.timestamp);

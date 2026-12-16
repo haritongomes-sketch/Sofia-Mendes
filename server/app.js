@@ -27,6 +27,9 @@ async function salvarMsgUsuario(db, leadId, content, zapiMessageId) {
 }
 
 const sofia = require('./sofia');
+const { REGRA_IA } = require('./persona');
+const { exigirSenha, login, senhaAtiva } = require('./auth');
+const { criarRotasPlug, dispararPlug } = require('./plugins/plug');
 const { extrairDadosConversa } = require('./sofia');
 const { sendWhatsApp, extractPhoneFromWebhook, extractTextFromWebhook, extractMessageId, isIncomingMessage } = require('./zapi');
 const { proximasDuasJanelas, criarEventoReuniao } = require('./skills/agenda-google');
@@ -35,7 +38,7 @@ const { htmlOnePager, URL_ONE_PAGER, NICHO_TO_SEG } = require('./skills/one-page
 const { obterScriptLinkedin } = require('./skills/linkedin');
 const { htmlImportTool } = require('./skills/import-tool');
 const { importarLeads, liberarLeadsDoDia, statusFila, listarListas } = require('./plugins/fila');
-const { notificarReuniaoConfirmada } = require('./plugins/notificacao');
+const { notificarReuniaoConfirmada, notificarChamarHariton } = require('./plugins/notificacao');
 const { calcularScore } = require('./plugins/scoring');
 const { executarReengajamento4Meses, executarReengajamento5Dias } = require('./plugins/reengagement');
 
@@ -66,12 +69,19 @@ app.use(cors({
 }));
 app.use(express.json());
 
+// ─── Senha do HUB + Plug (conexão com outros sistemas) ───────────────────────
+app.post('/api/auth/login', login);
+app.use('/api', exigirSenha);
+app.use('/api/plug', criarRotasPlug(getPrisma));
+
 // ─── Health ───────────────────────────────────────────────────────────────────
 
 app.get('/health', (req, res) => res.json({
   status: 'ok',
   ts: new Date().toISOString(),
   env: process.env.NODE_ENV || 'development',
+  hubSenha: senhaAtiva(),
+  plug: Boolean(process.env.PLUG_KEY),
   db: process.env.DATABASE_URL?.split('@')[1]?.split('/')[0] || 'local'
 }));
 
@@ -299,7 +309,7 @@ Tom: caloroso, natural, máximo 3 parágrafos curtos.`;
         const r = await ac.messages.create({
           model: 'claude-sonnet-4-6',
           max_tokens: 380,
-          system: `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor e planejador financeiro. Ele trabalha de forma independente, sem comissão de produto e sem conflito de interesse. Tom sofisticado, próximo e resolutivo, consultivo e humano (facilita, nunca vende nem empurra). A meta é uma conversa de diagnóstico de 15 minutos com o Hariton, sem rodeio. Nunca menciona taxas ou produtos. Nunca pergunta valores. Nunca admite ser IA. Zero jargão de telemarketing. Sem diminutivos ("minutinhos", "conversinha"); diga "15 minutos", "uma conversa". PROIBIDO travessão/hífen como pausa (não use "—"): use vírgula ou ponto. Sem bordões de IA ("vou ser direta", "na prática", "o ponto é"); varie o ritmo e escreva como gente, não como texto gerado. Português brasileiro refinado.`,
+          system: `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor patrimonial e de investimentos. Ele trabalha de forma independente, sem comissão de produto e sem conflito de interesse. Nunca cite marca ou nome de empresa. Tom sofisticado, próximo e resolutivo, consultivo e humano (facilita, nunca vende nem empurra). A meta é uma conversa de diagnóstico de 15 minutos com o Hariton, sem rodeio. Nunca menciona taxas ou produtos. Nunca pergunta valores. ${REGRA_IA} Zero jargão de telemarketing. Sem diminutivos ("minutinhos", "conversinha"); diga "15 minutos", "uma conversa". PROIBIDO travessão/hífen como pausa (não use "—"): use vírgula ou ponto. Sem bordões de IA ("vou ser direta", "na prática", "o ponto é"); varie o ritmo e escreva como gente, não como texto gerado. Português brasileiro refinado.`,
           messages: [{ role: 'user', content: instrucao }]
         });
         const msg = r.content[0].text.trim();
@@ -442,9 +452,11 @@ app.post('/api/webhook/whatsapp', async (req, res) => {
       sofia.responder(leadCtx, msgCombinada),
       extrairDadosConversa(msgCombinada, leadCtx)
     ]);
-    const { resposta, novoEstagio, agendou, dataReuniaoISO, cessarContato } = sofiaResult;
+    const { resposta, novoEstagio, agendou, dataReuniaoISO, cessarContato, chamarHariton } = sofiaResult;
 
     await db.mensagem.create({ data: { leadId: lead.id, role: 'assistant', content: resposta } });
+    // Conversa completa (com a resposta nova) para o resumo enviado ao Hariton
+    const conversaCompleta = [...todasMsgs, { role: 'assistant', content: resposta, timestamp: new Date() }];
 
     const agora = new Date();
     const updateData = { estagioConv: novoEstagio, ultimaInteracao: agora, ...dadosExtraidos };
@@ -454,8 +466,21 @@ app.post('/api/webhook/whatsapp', async (req, res) => {
       updateData.estagio = 'cessado';
       await db.lead.update({ where: { id: lead.id }, data: updateData });
       await sendWhatsApp(lead.whatsapp, resposta);
+      await dispararPlug('opt_out', { ...lead, ...updateData });
       console.log(`[Sofia] STOP → ${lead.nome}`);
       return res.json({ ok: true, action: 'cessar_contato' });
+    }
+
+    // Cliente pediu o Hariton (ou perguntou com sinceridade se fala com IA):
+    // pausa a Sofia nesse contato e avisa o Hariton com o resumo da conversa.
+    if (chamarHariton) {
+      updateData.pausarIA = true;
+      await db.lead.update({ where: { id: lead.id }, data: updateData });
+      await sendWhatsApp(lead.whatsapp, resposta);
+      await notificarChamarHariton({ ...lead, ...updateData, mensagens: conversaCompleta });
+      await dispararPlug('chamar_hariton', { ...lead, ...updateData }, { mensagem: msgCombinada });
+      console.log(`[Sofia] Chamou o Hariton → ${lead.nome} (IA pausada)`);
+      return res.json({ ok: true, action: 'chamar_hariton' });
     }
 
     if (agendou) {
@@ -482,7 +507,8 @@ app.post('/api/webhook/whatsapp', async (req, res) => {
           : await db.reuniao.create({ data: { leadId: lead.id, data: dataReuniao, status: 'agendada', canal: 'whatsapp' } });
         // Cria evento no Google Calendar (no-op se não configurado) + notifica Hariton
         const evento = await criarEventoReuniao({ ...lead, ...updateData }, dataReuniao);
-        await notificarReuniaoConfirmada({ ...lead, ...updateData }, reuniao);
+        await notificarReuniaoConfirmada({ ...lead, ...updateData, mensagens: conversaCompleta }, reuniao);
+        await dispararPlug('reuniao_confirmada', { ...lead, ...updateData }, { reuniao: { data: dataReuniao, canal: 'whatsapp' } });
         console.log(`[Agenda] Reunião → ${lead.nome} em ${dataReuniao.toISOString()} | google=${evento.criado} | ${existente ? 'atualizada' : 'criada'}`);
       }
     }
@@ -497,6 +523,7 @@ app.post('/api/webhook/whatsapp', async (req, res) => {
 
     // Envia resposta da Sofia via WhatsApp
     await sendWhatsApp(lead.whatsapp, resposta);
+    await dispararPlug('lead_respondeu', { ...lead, ...updateData }, { mensagem: msgCombinada, respostaSofia: resposta });
 
     console.log(`[Sofia] ✓ → ${lead.nome} | estágio: ${novoEstagio} | score: ${updateData.score}`);
     return res.json({ ok: true, action: 'responded' });
@@ -559,7 +586,7 @@ Se fizer sentido anexar material, referencie o One-Pager institucional do segmen
 
       const instrucao = `Gere uma mensagem de ${canal} para ${lead.nome.split(' ')[0]} (${lead.profissao || nichoCtx.descricao}, ${lead.cidade || 'Brasil'}).
 Estágio da conversa: ${estagio} (${userMsgs} mensagens trocadas). Patrimônio: ${lead.patrimonio || 'não informado'}.
-Posição: assessora executiva / Relações Institucionais — postura de igual para igual, gatilho de exclusividade e escassez de tempo do lead.
+Posição: secretária executiva do Hariton — postura de igual para igual, gatilho de exclusividade e escassez de tempo do lead.
 Foco do segmento (ancore a dor aqui): ${focoSegmento}.
 Canal: ${canalInstrucao}
 Objetivo: vender o VALOR de uma conversa de 15 minutos com o Hariton (consultor sênior) — não o serviço.
@@ -571,7 +598,7 @@ Gere SOMENTE o texto da mensagem, sem explicação.`;
       const res2 = await ac.messages.create({
         model: 'claude-sonnet-4-6',
         max_tokens: 400,
-        system: `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor e planejador financeiro. Ele trabalha de forma independente, sem comissão de produto e sem conflito de interesse. Tom sofisticado, próximo e resolutivo, consultivo e humano (facilita, nunca vende nem empurra). A meta é uma conversa de diagnóstico de 15 minutos com o Hariton. Cria mensagens de prospecção personalizadas e eficazes por canal. Nunca menciona taxas, rentabilidade ou produtos. Nunca pergunta valores ("quanto você tem"). Nunca admite ser IA. Zero jargão de telemarketing. Sem diminutivos. PROIBIDO travessão/hífen como pausa (não use "—"): use vírgula ou ponto. Sem bordões de IA ("vou ser direta", "na prática", "o ponto é", "no fim das contas"); varie o ritmo e escreva como gente, não como texto gerado. Sempre em português brasileiro refinado.`,
+        system: `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor patrimonial e de investimentos. Ele trabalha de forma independente, sem comissão de produto e sem conflito de interesse. Nunca cite marca ou nome de empresa. Tom sofisticado, próximo e resolutivo, consultivo e humano (facilita, nunca vende nem empurra). A meta é uma conversa de diagnóstico de 15 minutos com o Hariton. Cria mensagens de prospecção personalizadas e eficazes por canal. Nunca menciona taxas, rentabilidade ou produtos. Nunca pergunta valores ("quanto você tem"). ${REGRA_IA} Zero jargão de telemarketing. Sem diminutivos. PROIBIDO travessão/hífen como pausa (não use "—"): use vírgula ou ponto. Sem bordões de IA ("vou ser direta", "na prática", "o ponto é", "no fim das contas"); varie o ritmo e escreva como gente, não como texto gerado. Sempre em português brasileiro refinado.`,
         messages: [{ role: 'user', content: instrucao }]
       });
       textoFinal = res2.content[0].text.trim();

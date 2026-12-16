@@ -3,7 +3,7 @@ import { Plus, Bot, X, Target, Users, Calendar, Send, ChevronRight, Filter, Link
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
-const API = import.meta.env?.VITE_API_URL || "http://localhost:3000";
+import { API, apiFetch } from "./api";
 
 const STAGES = [
   { id:"prospeccao", label:"Prospecção", color:"#5b8df5" },
@@ -104,7 +104,7 @@ export default function PrivateCRMv3() {
 
   const fetchLeads = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/api/leads`);
+      const res = await apiFetch(`${API}/api/leads`);
       if (!res.ok) return;
       const data = await res.json();
       setLeads(data.map(l => ({
@@ -119,7 +119,7 @@ export default function PrivateCRMv3() {
 
   const fetchMeetings = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/api/meetings/today`);
+      const res = await apiFetch(`${API}/api/meetings/today`);
       if (res.ok) setMeetings(await res.json());
     } catch {}
   }, []);
@@ -140,7 +140,7 @@ export default function PrivateCRMv3() {
     if (!form.nome || !form.whatsapp) return;
     setSaving(true);
     try {
-      const res = await fetch(`${API}/api/leads`, {
+      const res = await apiFetch(`${API}/api/leads`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form)
@@ -162,20 +162,20 @@ export default function PrivateCRMv3() {
   const moveStage = async (id, estagio) => {
     setLeads(p => p.map(l => l.id === id ? { ...l, estagio } : l));
     if (selected?.id === id) setSelected(p => ({ ...p, estagio }));
-    await fetch(`${API}/api/leads/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ estagio }) });
+    await apiFetch(`${API}/api/leads/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ estagio }) });
   };
 
   const setLiStatus = async (id, linkedinStatus) => {
     setLeads(p => p.map(l => l.id === id ? { ...l, linkedinStatus } : l));
     if (selected?.id === id) setSelected(p => ({ ...p, linkedinStatus }));
-    await fetch(`${API}/api/leads/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ linkedinStatus }) });
+    await apiFetch(`${API}/api/leads/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ linkedinStatus }) });
   };
 
   // Transbordo manual: pausa/retoma a IA (Sofia) para este lead.
   const toggleIA = async (id, pausarIA) => {
     setLeads(p => p.map(l => l.id === id ? { ...l, pausarIA } : l));
     if (selected?.id === id) setSelected(p => ({ ...p, pausarIA }));
-    await fetch(`${API}/api/leads/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pausarIA }) });
+    await apiFetch(`${API}/api/leads/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pausarIA }) });
   };
 
   // ─── AI Agent (via backend proxy) ────────────────────────────────────────
@@ -188,7 +188,7 @@ export default function PrivateCRMv3() {
     setMsgs(p => [...p, { role:"user", content:text }]);
     setInput(""); setLoading(true);
     try {
-      const res = await fetch(`${API}/api/chat`, {
+      const res = await apiFetch(`${API}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ system: AGENT_SYSTEM, messages: [...msgs.slice(-8), { role:"user", content: ctx + text }] })

@@ -6,7 +6,28 @@
  * - Lead quente (score > 80) não atendido há 2h+
  */
 
+const Anthropic = require('@anthropic-ai/sdk');
 const { sendWhatsApp } = require('../zapi');
+const { textoUltimaConversa, ehCliente } = require('../persona');
+
+// Resumo curto da conversa para o Hariton (perfil, onde investe, dores, objeções, próximos passos).
+async function gerarResumoParaHariton(lead) {
+  const conversa = textoUltimaConversa(lead.mensagens || [], 30);
+  if (!conversa || !process.env.ANTHROPIC_API_KEY) return '';
+  try {
+    const client = new Anthropic();
+    const res = await client.messages.create({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 300,
+      system: 'Você resume conversas de WhatsApp para um consultor patrimonial. Use só o que está na conversa, sem inventar. Até 5 linhas curtas, em tópicos com "• ": perfil e momento, onde investe hoje (se disse), o que mais chamou a atenção, objeções, próximos passos combinados. Omita o tópico que não apareceu. Português, sem travessão.',
+      messages: [{ role: 'user', content: `Lead: ${lead.nome}\n\n${conversa}` }]
+    });
+    return res.content[0].text.trim();
+  } catch (err) {
+    console.error('[Notificação] resumo falhou:', err.message);
+    return '';
+  }
+}
 
 const NICHOS_LABEL = {
   medico_cirurgiao: '🏥 Médico Cirurgião',
@@ -25,6 +46,7 @@ async function notificarReuniaoConfirmada(lead, reuniao) {
     weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'
   });
 
+  const resumo = await gerarResumoParaHariton(lead);
   const msg = [
     `🎉 *REUNIÃO CONFIRMADA!*`,
     ``,
@@ -37,9 +59,9 @@ async function notificarReuniaoConfirmada(lead, reuniao) {
     `📅 *Data:* ${dataFormatada}`,
     `📱 *WhatsApp:* ${lead.whatsapp}`,
     `📧 *E-mail:* ${lead.email || 'a coletar'}`,
-    ``,
-    `Sofia conduziu a conversa com sucesso! Prepare-se para o diagnóstico. 💎`
-  ].join('\n');
+    ehCliente(lead) ? `⭐ *Já é cliente*` : null,
+    resumo ? `\n*Resumo da conversa:*\n${resumo}` : null,
+  ].filter(v => v !== null).join('\n');
 
   try {
     await sendWhatsApp(haritonWA, msg);
@@ -86,4 +108,19 @@ async function verificarLeadsHot(prisma) {
   }
 }
 
-module.exports = { notificarReuniaoConfirmada, verificarLeadsHot };
+// Cliente pediu o Hariton (ou perguntou se fala com IA): Sofia pausa e avisa.
+async function notificarChamarHariton(lead) {
+  const haritonWA = process.env.HARITON_WHATSAPP;
+  if (!haritonWA) return;
+  const resumo = await gerarResumoParaHariton(lead);
+  const msg = [
+    `🙋 *${lead.nome} quer falar com você*`,
+    `📱 ${lead.whatsapp}${ehCliente(lead) ? ' · ⭐ já é cliente' : ''}`,
+    ``,
+    `A Sofia avisou que você assume e ficou pausada nesse contato. Reative pelo HUB quando quiser.`,
+    resumo ? `\n*Resumo da conversa:*\n${resumo}` : null,
+  ].filter(v => v !== null).join('\n');
+  try { await sendWhatsApp(haritonWA, msg); } catch (err) { console.error('[Notificação] Erro:', err.message); }
+}
+
+module.exports = { notificarReuniaoConfirmada, notificarChamarHariton, gerarResumoParaHariton, verificarLeadsHot };

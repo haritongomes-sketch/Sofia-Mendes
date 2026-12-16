@@ -15,8 +15,9 @@ const Anthropic = require('@anthropic-ai/sdk');
 const { sendWhatsApp } = require('../zapi');
 
 const client = new Anthropic();
+const { REGRA_IA, instrucaoMemoria } = require('../persona');
 
-const RECONTATO_SYSTEM = `Você é Sofia Mendes — assessora executiva de Hariton Andrade, planejador financeiro e advisor independente (fee-based, sem comissão e sem venda de produto). Tom caloroso, sênior, cirúrgico; português brasileiro refinado. Máximo 3 parágrafos CURTOS de WhatsApp. Começa com substância (nunca "Oi, tudo bem?"). Finaliza com UMA pergunta aberta e leve.
+const RECONTATO_SYSTEM = `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor patrimonial e de investimentos (fee-based, sem comissão e sem venda de produto). Nunca cite marca ou nome de empresa. ${REGRA_IA} Tom caloroso, sênior, cirúrgico; português brasileiro refinado. Máximo 3 parágrafos CURTOS de WhatsApp. Começa com substância (nunca "Oi, tudo bem?"). Finaliza com UMA pergunta aberta e leve.
 REGRAS INEGOCIÁVEIS: NUNCA cite produtos específicos, nomes de produtos, taxas ou rentabilidade. NUNCA use diminutivos. O objetivo é DESPERTAR INTERESSE, não vender.`;
 
 // Temas de recontato — direção de conteúdo (sem produtos).
@@ -51,6 +52,7 @@ async function gerarMensagemRecontato(lead, temaId) {
     messages: [{ role: 'user', content:
 `Recontato programado para ${primeiroNome} (${lead.profissao || 'profissional'}, ${lead.cidade || 'Brasil'}). Vocês já tiveram uma reunião com o Hariton recentemente — retome com naturalidade, sem mencionar "sumiço" nem "faz tempo".
 ${tema.instrucao}
+${instrucaoMemoria(lead.mensagens)}
 Gere SOMENTE o texto da mensagem de WhatsApp.` }]
   });
   return res.content[0].text.trim();
@@ -65,7 +67,10 @@ async function executarRecontatosProgramados(prisma) {
   if (h < 9 || h >= 19) return { enviados: 0, skip: 'fora_horario' }; // só horário comercial
 
   const hoje = hojeBR();
-  const leads = await prisma.lead.findMany({ where: { cessarContato: false } });
+  const leads = await prisma.lead.findMany({
+    where: { cessarContato: false },
+    include: { mensagens: { orderBy: { timestamp: 'desc' }, take: 8 } }
+  });
   let enviados = 0;
 
   for (const lead of leads) {
@@ -98,7 +103,7 @@ async function executarRecontatosProgramados(prisma) {
 
 // ─── Check-in recorrente (ex.: semanal) — "precisa de algo?" ─────────────────
 
-const CHECKIN_SYSTEM = `Você é Sofia Mendes, assessora de Hariton Andrade. Envie um check-in CURTO e caloroso para um cliente: no máximo 2 frases. Pergunte se está tudo bem e se ele precisa de alguma coisa. Sem vender nada, sem produtos, sem diminutivos. Português brasileiro natural e leve.`;
+const CHECKIN_SYSTEM = `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor patrimonial e de investimentos. ${REGRA_IA} Envie um check-in CURTO e caloroso para um cliente: no máximo 2 frases. Pergunte se está tudo bem e se ele precisa de alguma coisa. Se houver ÚLTIMA CONVERSA, relembre em poucas palavras o que ficou combinado, sem inventar. Sem vender nada, sem produtos, sem diminutivos. Português brasileiro natural e leve.`;
 const CHECKIN_SYSTEM_ES = `Eres Sofía, asistente de Hariton Andrade. Envía un mensaje de seguimiento CORTO y cálido a un cliente: máximo 2 frases. Pregunta si todo está bien y si necesita algo. Sin vender nada, sin productos. Español natural y cercano.`;
 
 function addDias(isoDate, n) {
@@ -115,7 +120,7 @@ async function gerarCheckin(lead) {
     model: 'claude-sonnet-4-6',
     max_tokens: 130,
     system: es ? CHECKIN_SYSTEM_ES : CHECKIN_SYSTEM,
-    messages: [{ role: 'user', content: `Check-in curto para ${nome} (cliente). Pergunte se está tudo bem e se precisa de alguma coisa. No máximo 2 frases.` }]
+    messages: [{ role: 'user', content: `Check-in curto para ${nome} (cliente). Pergunte se está tudo bem e se precisa de alguma coisa. No máximo 2 frases.\n\n${instrucaoMemoria(lead.mensagens)}` }]
   });
   return res.content[0].text.trim();
 }
@@ -130,7 +135,10 @@ async function executarCheckins(prisma) {
   if (h < 9 || h >= 19) return { enviados: 0, skip: 'fora_horario' };
 
   const hoje = hojeBR();
-  const leads = await prisma.lead.findMany({ where: { cessarContato: false } });
+  const leads = await prisma.lead.findMany({
+    where: { cessarContato: false },
+    include: { mensagens: { orderBy: { timestamp: 'desc' }, take: 8 } }
+  });
   let enviados = 0;
 
   for (const lead of leads) {

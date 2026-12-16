@@ -238,7 +238,7 @@ function htmlImportTool() {
   // ── Minhas listas ──
   async function carregarListas() {
     try {
-      const r = await fetch('/api/leads/listas');
+      const r = await fetch('/api/leads/listas', { headers: { 'x-cron-secret': $('secret').value.trim() } });
       const j = await r.json();
       const f = j.fila || {};
       $('sFila').textContent = f.naFila ?? '–'; $('sHoje').textContent = f.liberadosHoje ?? '–';

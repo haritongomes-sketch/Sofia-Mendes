@@ -3,10 +3,11 @@
 Guia prático do dia a dia. O sistema é automático: você cadastra leads, a Sofia conduz
 a conversa no WhatsApp, qualifica, agenda na agenda real do Hariton e te avisa.
 
-**Quem é a Sofia (resumo):** secretária executiva do Hariton Andrade (consultor e
-planejador financeiro), na **Wealth**. Tom **consultivo e humano**: ela facilita e
-organiza, nunca vende nem empurra produto. **Nunca admite ser uma IA**, não fala de
-taxas/produtos, não cita valores, e conduz toda conversa em direção a uma reunião de 15
+**Quem é a Sofia (resumo):** secretária executiva do Hariton Andrade, consultor
+patrimonial e de investimentos, sem citar marca. Tom **consultivo e humano**: ela
+facilita e organiza, nunca vende nem empurra produto. Não se anuncia como IA, mas se
+alguém perguntar com sinceridade, diz que é a assistente virtual do Hariton e chama
+você (fica pausada nesse contato). Não fala de taxas/produtos, não cita valores, e conduz toda conversa em direção a uma reunião de 15
 minutos com o Hariton. Ao confirmar, pede o e-mail do cliente para enviar o convite.
 Linguagem natural, sem travessões nem bordões de robô.
 
@@ -14,9 +15,15 @@ Linguagem natural, sem travessões nem bordões de robô.
 
 - **CRM (painel):** https://crm-ui-kappa.vercel.app
 - **API (status):** https://private-crm-nine.vercel.app/health
-- **Diagnóstico da agenda:** https://private-crm-nine.vercel.app/api/agenda/diagnostico?secret=altum-cron-secret
+- **Diagnóstico da agenda:** https://private-crm-nine.vercel.app/api/agenda/diagnostico?secret=SUA_CRON_SECRET
 
 ---
+
+## 0. Entrar no HUB
+
+O HUB pede senha (variável `HUB_SENHA` na Vercel do backend). O acesso fica salvo no
+navegador por 30 dias; o botão **Sair** fica no canto inferior esquerdo. Trocar a
+`HUB_SENHA` derruba todos os acessos abertos.
 
 ## 1. Cadastrar um lead (início de tudo)
 
@@ -70,6 +77,16 @@ No card do lead aparece o selo **👤 Atendimento humano** quando está pausado.
 > sozinha e marca o lead como **cessado** (não volta a contatar).
 
 ---
+
+## 4b. Clientes e o que a Sofia lembra
+
+- Quem está na coluna **Conversão**, ou tem a tag `cliente` (também `cliente_xp`,
+  `cliente_btg`, `vip`, `parceiro`), é tratado como **cliente**: não recebe follow-up nem
+  toque de prospecção, só o check-in de relacionamento.
+- Follow-ups, toques e check-ins relembram a última conversa e os próximos passos.
+- Quando a reunião é confirmada, o aviso no seu WhatsApp traz um resumo da conversa.
+- Se o contato pedir para falar com você, a Sofia avisa que você assume, fica pausada
+  nesse contato e te manda o resumo.
 
 ## 5. O que roda sozinho (automações)
 

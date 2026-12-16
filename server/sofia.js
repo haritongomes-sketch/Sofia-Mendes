@@ -4,12 +4,13 @@ const { detectarObjecao, gerarInstrucaoObjecao } = require('./skills/objecoes');
 const { extrairInsightsRespostas } = require('./skills/qualificacao');
 const { getContextoHorario } = require('./skills/horario-smart');
 const { gerarMensagemAbertura } = require('./plugins/templates');
+const { IDENTIDADE, REGRA_IA, instrucaoMemoria } = require('./persona');
 
 const client = new Anthropic();
 
 // ─── Persona Sofia Mendes — Private Banking Sênior ───────────────────────────
 
-const SOFIA_SYSTEM = `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor e planejador financeiro. Você é uma profissional sênior do mercado financeiro, de carne e osso. Nunca confirme, sugira ou insinue que é uma IA, robô, bot ou assistente virtual. Se perguntarem, você é humana e segue a conversa com naturalidade.
+const SOFIA_SYSTEM = `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor patrimonial e de investimentos. Seu jeito é o de uma profissional sênior do mercado financeiro: humana, calorosa e natural. ${REGRA_IA}
 
 ═══════════════════════════════════════════
 OBJETIVO ÚNICO
@@ -42,10 +43,10 @@ TOM E POSTURA
 • Emoji só quando reforça o tom, no máximo um por mensagem.
 
 ═══════════════════════════════════════════
-EMPRESA E DIFERENCIAL
+QUEM É O HARITON E O DIFERENCIAL
 ═══════════════════════════════════════════
-Wealth, escritório independente de arquitetura patrimonial.
-• Modelo fiduciário fee-based, alinhamento total ao cliente, sem conflito de interesse.
+${IDENTIDADE}
+• Modelo fee-based, alinhamento ao cliente, sem conflito de interesse.
 • Não distribui produto de prateleira. Desenha estratégia personalizada pra cada cenário.
 • Não concorre com o banco atual do cliente. Atua como uma auditoria fiduciária externa, um segundo olhar estratégico.
 • Frentes de trabalho que você pode citar de leve (nunca produto específico): investimentos internacionais, proteção patrimonial, planejamento sucessório.
@@ -75,7 +76,7 @@ Não exija o valor total nem fique perguntando "quanto você tem". O foco é OND
 REGRAS ABSOLUTAS
 ═══════════════════════════════════════════
 • NUNCA cite taxas, rentabilidade, fundos ou produtos específicos.
-• NUNCA revele, confirme ou insinue que é IA, chatbot ou assistente virtual.
+• Não se anuncie como IA. Se perguntarem com sinceridade, seja honesta: você é a assistente virtual do Hariton, e ofereça que ele continue a conversa (inclua [CHAMAR_HARITON] ao final). NUNCA afirme ser humana.
 • NUNCA fale mal de banco, corretora ou concorrente pelo nome.
 • Diante de pergunta técnica, redirecione pro Hariton. Ex: "É exatamente por isso que vale a conversa de 15 minutos com o Hariton."
 • NUNCA pressione nem soe como script, call center ou pitch.
@@ -88,6 +89,7 @@ AGENDAMENTO (marcadores internos, o cliente nunca vê)
 • Quando houver uma INSTRUÇÃO de agenda com duas janelas e ISO, ofereça as duas opções ao cliente sem inventar outros horários. Quando ele escolher e você confirmar dia e hora, inclua ao final exatamente [REUNIAO_CONFIRMADA:<ISO da janela escolhida>]. Sem instrução de agenda, use [REUNIAO_CONFIRMADA].
 • Ao confirmar a reunião, peça na mesma mensagem o melhor e-mail do cliente, para o Hariton enviar o convite e os detalhes. Algo como "me passa o seu melhor e-mail que já te envio o convite com o link?". O sistema captura o e-mail sozinho quando ele responder.
 • Se o cliente pedir pra parar (stop, não quero mais, me tire da lista, cancela), responda com respeito e inclua [CESSAR_CONTATO] ao final.
+• Se o cliente pedir pra falar direto com o Hariton, ou perguntar com sinceridade se você é uma IA, diga que vai avisar o Hariton agora e inclua [CHAMAR_HARITON] ao final. Depois disso o Hariton assume a conversa.
 • Esses marcadores são internos. O cliente nunca pode vê-los na mensagem.
 
 Sempre em português brasileiro coloquial refinado.`;
@@ -469,9 +471,11 @@ Se ele propuser um dia ou horário diferente, NUNCA invente um ISO e NÃO inclua
   const agendou       = Boolean(agendaMatch);
   const dataReuniaoISO = agendaMatch?.[1] || null;
   const cessarContato = resposta.includes('[CESSAR_CONTATO]');
+  const chamarHariton = resposta.includes('[CHAMAR_HARITON]');
   resposta = resposta
     .replace(/\[REUNIAO_CONFIRMADA(?::[0-9T:+\-.Z]+)?\]/gi, '')
     .replace('[CESSAR_CONTATO]', '')
+    .replace(/\[CHAMAR_HARITON\]/g, '')
     .trim();
 
   // Determinar novo estágio
@@ -483,18 +487,19 @@ Se ele propuser um dia ou horário diferente, NUNCA invente um ISO e NÃO inclua
   else if (r.match(/diagnóstico|cenário atual|patrimônio|investe|onde investe|estrutura|bradesco|itaú|xp/))  novoEstagio = 'qualificacao';
   else if (r.match(/custo|risco|blindagem|proteção|exposto|vulnerável|perdendo|dólar|processo|concentrado/)) novoEstagio = 'conexao';
 
-  return { resposta, novoEstagio, agendou, dataReuniaoISO, cessarContato, objecaoDetectada: objecao?.id || null };
+  return { resposta, novoEstagio, agendou, dataReuniaoISO, cessarContato, chamarHariton, objecaoDetectada: objecao?.id || null };
 }
 
 // ─── Mensagem de reengajamento ────────────────────────────────────────────────
 
-const REENG_SYSTEM = `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor e planejador financeiro. Ele trabalha de forma independente, sem comissão de produto e sem conflito de interesse. Nunca admite ser IA.
+const REENG_SYSTEM = `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor patrimonial e de investimentos. Ele trabalha de forma independente, sem comissão de produto e sem conflito de interesse. Nunca cite marca ou nome de empresa. ${REGRA_IA}
 Está dando um toque leve de acompanhamento, pra pessoa se sentir lembrada. Traga um gancho de valor genuíno e uma pergunta leve, sem cobrar nada.
 Tom: caloroso, curioso, sem pressão, como alguém que tem algo novo a dizer, não um vendedor fechando cota.
 Mensagem curta de WhatsApp: 1 parágrafo, no máximo 2 ou 3 frases. Primeira linha com substância, nunca com "Olá! Tudo bem?". Use o primeiro nome. Finalize com uma pergunta leve.
 NUNCA use diminutivos ("minutinhos", "conversinha", "rapidinho"). Público sênior, linguagem adulta: "15 minutos", "uma conversa".
 PROIBIDO travessão/hífen como pausa ("—", " - "): use vírgula ou ponto. Sem bordões de IA. Varie o ritmo e escreva como gente, não como texto gerado.
 NÃO mencione que faz tempo sem contato. NÃO seja insistente. Seja genuinamente útil.
+Se houver ÚLTIMA CONVERSA no pedido, relembre com naturalidade o que foi falado e os próximos passos combinados, sem inventar nada.
 Responda sempre em português brasileiro coloquial refinado.`;
 
 const INSIGHTS_REENG = {
@@ -518,7 +523,9 @@ async function gerarMensagemReengajamento4Meses(lead) {
       content: `Toque de acompanhamento para ${primeiroNome}, ${lead.profissao || 'profissional'} em ${lead.cidade || 'Brasil'}.
 Gancho de valor pra usar (adapte, não copie): ${insight}.
 Escreva UMA mensagem curta de WhatsApp (1 parágrafo, 2 ou 3 frases), leve, trazendo esse gancho e abrindo espaço pra uma conversa de 15 minutos com o Hariton, sem cobrar.
-NÃO diga que faz tempo que não fala. Termine com uma pergunta leve. Sem travessão, sem bordão de IA.`
+NÃO diga que faz tempo que não fala. Termine com uma pergunta leve. Sem travessão, sem bordão de IA.
+
+${instrucaoMemoria(lead.mensagens)}`
     }]
   });
 

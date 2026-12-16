@@ -19,10 +19,11 @@ const { sendWhatsApp } = require('../zapi');
 const { NICHOS_CONTEXTO } = require('../sofia');
 
 const client = new Anthropic();
+const { REGRA_IA, ehCliente, instrucaoMemoria } = require('../persona');
 
 // ─── System prompt para follow-ups ───────────────────────────────────────────
 
-const FOLLOWUP_SYSTEM = `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor e planejador financeiro. Ele trabalha de forma independente, sem comissão de produto e sem conflito de interesse. Nunca admite ser IA.
+const FOLLOWUP_SYSTEM = `Você é Sofia Mendes, secretária executiva do Hariton Andrade, consultor patrimonial e de investimentos. Ele trabalha de forma independente, sem comissão de produto e sem conflito de interesse. Nunca cite marca ou nome de empresa. ${REGRA_IA}
 Postura de igual para igual, sofisticada e cirúrgica; gatilho de exclusividade e escassez de tempo. Nunca pergunta valores ("quanto você tem"); sinaliza padrão Private sem citar números.
 Está fazendo um acompanhamento de alto impacto de uma mensagem anterior que não obteve resposta. Regra do "double-check de valor": quando fizer sentido, traga um insight curto e relevante ao segmento antes de propor o próximo passo.
 
@@ -117,7 +118,7 @@ Máximo 2 parágrafos muito curtos.`
     model: 'claude-sonnet-4-6',
     max_tokens: 300,
     system: FOLLOWUP_SYSTEM,
-    messages: [{ role: 'user', content: prompts[toque] || prompts[1] }]
+    messages: [{ role: 'user', content: `${prompts[toque] || prompts[1]}\n\n${instrucaoMemoria(lead.mensagens)}` }]
   });
 
   return response.content[0].text;
@@ -168,7 +169,7 @@ async function executarFollowup(prisma, { force = false } = {}) {
 
     // Não fazer follow-up de PROSPECÇÃO em clientes/parceiros já marcados
     const tagsLead = parseTags(lead.tags);
-    if (tagsLead.some(t => ['cliente_xp', 'vip', 'parceiro'].includes(t))) continue;
+    if (ehCliente(lead)) continue;
 
     // Determinar qual toque enviar com base no tempo decorrido
     let toque = null;

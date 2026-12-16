@@ -124,28 +124,17 @@ No painel Z-API → sua instância → **Webhooks**:
 
 ---
 
-## Passo 8 — Conectar CRM (frontend)
+## Passo 8 — HUB (frontend com senha)
 
-O `private-crm-v3.jsx` precisa de um projeto React (Vite):
+O HUB agora fica neste repositório, na pasta `hub/` (app Vite + React).
 
-```powershell
-# Em qualquer pasta
-npm create vite@latest crm-ui -- --template react
-cd crm-ui
-npm install
+1. Vercel → projeto do HUB (`crm-ui`) → Settings → Git → conecte este repositório.
+2. Settings → General → **Root Directory**: `hub` · Framework: **Vite**.
+3. Environment Variables do HUB: `VITE_API_URL=https://private-crm-nine.vercel.app`
+4. No projeto do **backend**, defina `HUB_SENHA` (senha de acesso) e faça novo deploy.
+5. Abra o HUB: ele pede a senha.
 
-# Crie .env na pasta crm-ui:
-echo "VITE_API_URL=https://private-crm-xxx.vercel.app" > .env
-
-# Copie o componente
-Copy-Item "..\private-crm-v3.jsx" "src\App.jsx"
-
-npm run dev   # abre em http://localhost:5173
-```
-
-Para publicar o CRM também no Vercel, faça o mesmo processo de deploy para a pasta `crm-ui`.
-
----
+Rodar local: `cd hub && npm install && npm run dev`.
 
 ## Passo 9 (Opcional) — Make.com como orquestrador visual
 

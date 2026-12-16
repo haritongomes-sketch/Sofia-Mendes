@@ -1,7 +1,7 @@
 /**
  * Skill: Biblioteca de Objeções (scripts do Hariton)
  * Detecta objeções na mensagem do cliente e injeta o script correto como
- * instrução para a Sofia. Empresa = Wealth. Sempre fecha puxando o agendamento.
+ * instrução para a Sofia. Sem marca: fala sempre do Hariton. Sempre fecha puxando o agendamento.
  */
 
 const { URL_ONE_PAGER, NICHO_TO_SEG } = require('./one-pager');
@@ -11,7 +11,7 @@ const OBJECOES = [
     id: 'ja_tenho_assessor',
     triggers: ['já tenho', 'tenho assessor', 'tenho gerente', 'meu banco', 'minha corretora', 'satisfeito com'],
     script: `OBJEÇÃO: "Já tenho assessor / banco / corretora e estou satisfeito"
-RESPONDA assim: Que ótimo, [Nome]! A Wealth não concorre com a sua instituição atual. A gente atua como uma auditoria fiduciária independente, um segundo parecer estratégico, sem nenhum compromisso. Vale conhecer o modelo com o Hariton nessa conversa rápida. Terça ou quinta fica melhor?`
+RESPONDA assim: Que ótimo, [Nome]! O Hariton não vem pra concorrer com a sua instituição atual. Ele atua como um segundo olhar estratégico sobre o patrimônio como um todo, sem nenhum compromisso. Vale conhecer o modelo com o Hariton nessa conversa rápida. Terça ou quinta fica melhor?`
   },
   {
     id: 'rentabilidade',
