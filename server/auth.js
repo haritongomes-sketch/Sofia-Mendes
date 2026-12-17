@@ -65,8 +65,10 @@ function exigirSenha(req, res, next) {
 
 async function login(req, res) {
   if (!senhaAtiva()) return res.json({ ...gerarToken(), aviso: 'HUB_SENHA não definida: HUB aberto' });
-  const senha = String(req.body?.senha || '');
-  if (senha && iguais(senha, process.env.HUB_SENHA)) return res.json(gerarToken());
+  // Ignora espaços ou quebra de linha sobrando no começo/fim (comum ao colar a senha).
+  const limpa = v => String(v || '').normalize('NFC').trim();
+  const senha = limpa(req.body?.senha);
+  if (senha && iguais(senha, limpa(process.env.HUB_SENHA))) return res.json(gerarToken());
   await new Promise(r => setTimeout(r, 1200)); // freia tentativas
   return res.status(401).json({ error: 'senha_incorreta' });
 }
